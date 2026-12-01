@@ -1,4 +1,5 @@
 import { storefrontApiRequest } from "@/lib/shopify";
+import { CATEGORIES, type Category, type Product } from "@/components/products";
 
 export interface ShopifyVariant {
   id: string;
@@ -14,6 +15,7 @@ export interface ShopifyProduct {
   title: string;
   description: string;
   productType: string;
+  createdAt: string;
   priceRange: { minVariantPrice: { amount: string; currencyCode: string } };
   images: Array<{ url: string; altText: string | null }>;
   variants: ShopifyVariant[];
@@ -26,6 +28,7 @@ const PRODUCT_FIELDS = `
   title
   description
   productType
+  createdAt
   priceRange { minVariantPrice { amount currencyCode } }
   images(first: 6) { edges { node { url altText } } }
   variants(first: 20) {
@@ -71,6 +74,56 @@ export async function fetchShopifyProducts(first = 50, query?: string): Promise<
   const data = await storefrontApiRequest(PRODUCTS_QUERY, { first, query: query ?? null });
   const edges = data?.data?.products?.edges ?? [];
   return edges.map((e: { node: RawProduct }) => normalise(e.node));
+}
+
+const HOMEPAGE_ADDITION_HANDLES = [
+  "celestial-petal-sapphire-ring",
+  "rosewater-pearl-pendant",
+  "emerald-moonlight-drop-earrings",
+  "lotus-ruby-tennis-bracelet",
+  "moonlit-silver-ghungroo-payal",
+] as const;
+
+const HOMEPAGE_ADDITION_QUERY = [
+  'title:"Celestial Petal Sapphire Ring"',
+  'title:"Rosewater Pearl Pendant"',
+  'title:"Emerald Moonlight Drop Earrings"',
+  'title:"Lotus Ruby Tennis Bracelet"',
+  'title:"Moonlit Silver Ghungroo Payal"',
+].join(" OR ");
+
+export async function fetchHomepageShopifyAdditions(): Promise<Product[]> {
+  const products = await fetchShopifyProducts(HOMEPAGE_ADDITION_HANDLES.length, HOMEPAGE_ADDITION_QUERY);
+  const handleOrder = new Map<string, number>(
+    HOMEPAGE_ADDITION_HANDLES.map((handle, index) => [handle, index]),
+  );
+  const additions: Product[] = [];
+
+  for (const product of products
+    .filter((item) => handleOrder.has(item.handle))
+    .sort((a, b) => (handleOrder.get(a.handle) ?? 0) - (handleOrder.get(b.handle) ?? 0))) {
+    const category = CATEGORIES.find((item): item is Category => item === product.productType);
+    const image = product.images[0];
+    const price = Number(product.priceRange.minVariantPrice.amount);
+    if (!category || !image || !Number.isFinite(price)) continue;
+
+    additions.push({
+      id: `shopify-${product.handle}`,
+      name: product.title,
+      category,
+      price,
+      image: image.url,
+      gallery: product.images.map((item) => item.url),
+      description: product.description,
+      isNew: true,
+      createdAt: product.createdAt,
+      shopifyHandle: product.handle,
+      shopifyProductId: product.id,
+      shopifyVariantId: product.variants[0]?.id ?? null,
+    });
+  }
+
+  return additions;
 }
 
 export async function fetchShopifyProduct(handle: string): Promise<ShopifyProduct | null> {

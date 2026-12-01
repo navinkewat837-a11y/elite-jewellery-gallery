@@ -1,17 +1,33 @@
+import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { type Category, type Product } from "./products";
 import { quoteUrl } from "./contact";
 import { BlurImage } from "./BlurImage";
+import { fetchHomepageShopifyAdditions } from "@/lib/shopify-catalog";
 import { useDbProducts } from "@/hooks/useDbProducts";
 
 const fmt = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
 
 export function LatestArrivals() {
   const { products } = useDbProducts();
+  const [shopifyProducts, setShopifyProducts] = useState<Product[]>([]);
 
-  const items: Product[] = products
+  useEffect(() => {
+    let active = true;
+    fetchHomepageShopifyAdditions()
+      .then((items) => {
+        if (active) setShopifyProducts(items);
+      })
+      .catch(() => {
+        if (active) setShopifyProducts([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const databaseItems: Product[] = products
     .filter((p) => p.is_new)
-    .slice(0, 6)
     .map((p) => ({
       id: `db-${p.id}`,
       name: p.name,
@@ -25,6 +41,7 @@ export function LatestArrivals() {
       metal: p.metal ?? undefined,
       createdAt: p.created_at,
     }));
+  const items = [...shopifyProducts, ...databaseItems].slice(0, 6);
 
   if (items.length === 0) return null;
 
@@ -47,10 +64,9 @@ export function LatestArrivals() {
               key={p.id}
               className="group flex flex-col overflow-hidden rounded-xl bg-cream shadow-soft transition-all hover:-translate-y-1 hover:shadow-luxe"
             >
-              <Link
-                to="/product/$id"
-                params={{ id: p.id }}
-                aria-label={`View details for ${p.name}`}
+              <ProductDetailLink
+                product={p}
+                ariaLabel={`View details for ${p.name}`}
                 className="relative block aspect-square overflow-hidden bg-cream"
               >
                 <BlurImage
@@ -68,17 +84,17 @@ export function LatestArrivals() {
                 <span className="absolute left-4 top-4 rounded-full bg-gradient-gold px-3 py-1 text-[10px] tracking-luxe text-white shadow-soft">
                   NEW ARRIVAL
                 </span>
-              </Link>
+              </ProductDetailLink>
               <div className="flex flex-1 flex-col gap-4 p-6">
                 <div>
                   <h3 className="font-serif text-2xl font-medium">
-                    <Link
-                      to="/product/$id"
-                      params={{ id: p.id }}
+                    <ProductDetailLink
+                      product={p}
+                      ariaLabel={`View details for ${p.name}`}
                       className="transition-colors hover:text-[var(--gold-dark)]"
                     >
                       {p.name}
-                    </Link>
+                    </ProductDetailLink>
                   </h3>
                   <p className="mt-1 text-sm text-muted-foreground line-clamp-2">{p.description}</p>
                 </div>
@@ -89,13 +105,13 @@ export function LatestArrivals() {
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
-                  <Link
-                    to="/product/$id"
-                    params={{ id: p.id }}
+                  <ProductDetailLink
+                    product={p}
+                    ariaLabel={`View details for ${p.name}`}
                     className="rounded-full border border-border bg-background px-4 py-2.5 text-center text-sm font-medium transition-colors hover:border-[var(--gold)] hover:text-[var(--gold-dark)]"
                   >
                     View Details
-                  </Link>
+                  </ProductDetailLink>
                   <a
                     href={quoteUrl(p.name, p.price, { category: p.category, weight: p.weight })}
                     target="_blank"
@@ -112,5 +128,31 @@ export function LatestArrivals() {
       </div>
 
     </section>
+  );
+}
+
+function ProductDetailLink({
+  product,
+  ariaLabel,
+  className,
+  children,
+}: {
+  product: Product;
+  ariaLabel: string;
+  className: string;
+  children: ReactNode;
+}) {
+  if (product.shopifyHandle) {
+    return (
+      <Link to="/shop/$handle" params={{ handle: product.shopifyHandle }} className={className} aria-label={ariaLabel}>
+        {children}
+      </Link>
+    );
+  }
+
+  return (
+    <Link to="/product/$id" params={{ id: product.id }} className={className} aria-label={ariaLabel}>
+      {children}
+    </Link>
   );
 }
